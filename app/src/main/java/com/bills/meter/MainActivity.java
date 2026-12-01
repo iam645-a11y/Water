@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
   private void js(String script){runOnUiThread(()->web.evaluateJavascript(script,null));}
 
   public class Bridge {
+    @JavascriptInterface public void exitApp(){runOnUiThread(()->finish());}
     @JavascriptInterface public void printDocument(String title,String json){
       runOnUiThread(()->{try{
         org.json.JSONArray lines=new org.json.JSONArray(json);
@@ -158,23 +159,11 @@ public class MainActivity extends Activity {
     }
   }
 
-  private void confirmExit(){
-    new AlertDialog.Builder(this)
-      .setTitle("تأكيد الخروج")
-      .setMessage("هل تريد الخروج من تطبيق فواتير الماء والكهرباء؟")
-      .setNegativeButton("إلغاء",(dialog,which)->dialog.dismiss())
-      .setPositiveButton("خروج",(dialog,which)->finish())
-      .show();
-  }
-
   @Override public void onBackPressed(){
-    // The app uses JavaScript tabs, not WebView navigation history.
-    web.evaluateJavascript("(function(){try{return document.getElementById('home') && !document.getElementById('home').classList.contains('hidden') ? 'home' : 'other';}catch(e){return 'home';}})()",result->{
-      if("\"other\"".equals(result)){
-        web.evaluateJavascript("if(typeof go==='function')go('home');",null);
-      }else{
-        confirmExit();
-      }
+    web.evaluateJavascript("if(typeof window.v31Back==='function'){window.v31Back();true;}else{false;}",result->{
+      if(!"true".equals(result)) new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle("تأكيد الخروج").setMessage("هل تريد الخروج من التطبيق؟")
+        .setNegativeButton("إلغاء",null).setPositiveButton("خروج",(d,w)->finish()).show();
     });
   }
 
