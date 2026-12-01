@@ -66,6 +66,28 @@ public class MainActivity extends Activity {
   private void js(String script){runOnUiThread(()->web.evaluateJavascript(script,null));}
 
   public class Bridge {
+    @JavascriptInterface public void printDocument(String title,String json){
+      runOnUiThread(()->{try{
+        org.json.JSONArray lines=new org.json.JSONArray(json);
+        android.print.PrintManager manager=(android.print.PrintManager)getSystemService(PRINT_SERVICE);
+        manager.print(title,new android.print.PrintDocumentAdapter(){
+          public void onLayout(android.print.PrintAttributes oldA,android.print.PrintAttributes newA,android.os.CancellationSignal cancel,LayoutResultCallback cb,Bundle extras){
+            if(cancel.isCanceled()){cb.onLayoutCancelled();return;}
+            cb.onLayoutFinished(new android.print.PrintDocumentInfo.Builder("document.pdf").setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(1).build(),true);
+          }
+          public void onWrite(android.print.PageRange[] pages,android.os.ParcelFileDescriptor dest,android.os.CancellationSignal cancel,WriteResultCallback cb){
+            try(android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();java.io.FileOutputStream out=new java.io.FileOutputStream(dest.getFileDescriptor())){
+              if(cancel.isCanceled()){cb.onWriteCancelled();return;}
+              android.graphics.pdf.PdfDocument.Page page=pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595,842,1).create());
+              android.graphics.Canvas canvas=page.getCanvas();android.text.TextPaint paint=new android.text.TextPaint(3);paint.setColor(android.graphics.Color.BLACK);paint.setTextSize(20);
+              StringBuilder body=new StringBuilder(title).append("\nفواتير الماء والكهرباء\n\n");for(int i=0;i<lines.length();i++)body.append(lines.optString(i)).append("\n\n");
+              android.text.StaticLayout layout=android.text.StaticLayout.Builder.obtain(body,0,body.length(),paint,495).setTextDirection(android.text.TextDirectionHeuristics.RTL).setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL).build();canvas.save();canvas.translate(50,55);layout.draw(canvas);canvas.restore();pdf.finishPage(page);pdf.writeTo(out);cb.onWriteFinished(new android.print.PageRange[]{android.print.PageRange.ALL_PAGES});
+            }catch(Exception e){cb.onWriteFailed("تعذر إنشاء PDF");}
+          }
+        },new android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build());
+      }catch(Exception e){toast("تعذر فتح نافذة PDF");}});
+    }
+
     @JavascriptInterface public void saveExcel(String base64){
       runOnUiThread(()->{
         pendingExcel=base64;
