@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
           catch(Exception e){toast("لا يوجد تطبيق لفتح الرابط");}
           return true;
         }
-        return false;
+        return !url.startsWith("file:///android_asset/");
       }
     });
     web.setWebChromeClient(new WebChromeClient(){
@@ -65,7 +65,35 @@ public class MainActivity extends Activity {
   private void toast(String t){android.widget.Toast.makeText(this,t,android.widget.Toast.LENGTH_LONG).show();}
   private void js(String script){runOnUiThread(()->web.evaluateJavascript(script,null));}
 
+  private String smsPending;
+  private boolean smsRunning=false;
+  private void sendSmsBatch(String json){
+    if(smsRunning)return;
+    if(checkSelfPermission(android.Manifest.permission.SEND_SMS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){smsPending=json;requestPermissions(new String[]{android.Manifest.permission.SEND_SMS},71);return;}
+    smsRunning=true;
+    try{
+      org.json.JSONArray rows=new org.json.JSONArray(json);int n=rows.length();if(n<1||n>100)throw new Exception();
+      String[] status=new String[n];java.util.Arrays.fill(status,"unknown");int[] remaining={n};
+      android.telephony.SmsManager manager=android.telephony.SmsManager.getDefault();
+      for(int i=0;i<n;i++){
+        final int idx=i;try{
+          org.json.JSONObject row=rows.getJSONObject(i);String phone=row.getString("phone"),body=row.getString("body");
+          if(!phone.matches("[+]?[0-9]{7,15}"))throw new Exception();
+          java.util.ArrayList<String> parts=manager.divideMessage(body);java.util.ArrayList<android.app.PendingIntent> intents=new java.util.ArrayList<>();
+          String action=getPackageName()+".SMS."+java.util.UUID.randomUUID();
+          android.content.BroadcastReceiver receiver=new android.content.BroadcastReceiver(){int count=0;boolean ok=true;public void onReceive(android.content.Context c,Intent intent){ok &= getResultCode()==RESULT_OK;if(++count==parts.size()){unregisterReceiver(this);status[idx]=ok?"sent":"unknown";if(--remaining[0]==0)finishSms(status);}}};
+          if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new android.content.IntentFilter(action),android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new android.content.IntentFilter(action));
+          for(int k=0;k<parts.size();k++)intents.add(android.app.PendingIntent.getBroadcast(this,k,new Intent(action).setPackage(getPackageName()),android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_ONE_SHOT));
+          try{manager.sendMultipartTextMessage(phone,null,parts,intents,null);}catch(Exception e){unregisterReceiver(receiver);throw e;}
+        }catch(Exception e){status[idx]="failed";if(--remaining[0]==0)finishSms(status);}
+      }
+    }catch(Exception e){smsRunning=false;js("bulkSmsResult([])");}
+  }
+  private void finishSms(String[] status){smsRunning=false;js("bulkSmsResult("+new org.json.JSONArray(java.util.Arrays.asList(status)).toString()+")");}
+  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==71){String pending=smsPending;smsPending=null;if(pending!=null&&results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)sendSmsBatch(pending);else js("bulkSmsResult([])");}}
   public class Bridge {
+    @JavascriptInterface public void sendBulkSms(String json){runOnUiThread(()->sendSmsBatch(json));}
+
     @JavascriptInterface public void exitApp(){runOnUiThread(()->finish());}
     @JavascriptInterface public void printDocument(String title,String json){
       runOnUiThread(()->{try{
